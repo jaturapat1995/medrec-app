@@ -5,15 +5,19 @@
  * หลักการ: ไม่แตะโค้ดเดิม — ซ่อน <select> ไว้แต่ยังอยู่ใน DOM
  * กดปุ่ม = ตั้งค่า select + ยิง event 'change' เหมือนผู้ใช้เลือกเอง
  * โค้ดเดิม (บันทึกสถานะ / โชว์ช่องเหตุผลตามต่อ) จึงทำงานได้ตามปกติ
+ *
+ * เพิ่มเติม:
+ * - ปุ่ม ✕ ลอยมุมขวาล่างของหน้ารายละเอียดเคส (กดแทนกากบาทเดิมที่ถูกแถบ URL บัง)
+ * - กัน iOS ซูมหน้าเว็บเองเวลาแตะ dropdown / ช่องกรอก
  */
 (function () {
   'use strict';
 
   var CSS = [
-    '.sb-group{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 8px}',
+    '.sb-group{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:8px;margin:4px 0 8px}',
     '.sb-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;',
     'min-height:64px;padding:8px 4px;border:2px solid #d8dee8;border-radius:14px;background:#fff;',
-    'color:#475569;font:inherit;font-size:15px;line-height:1.2;text-align:center;cursor:pointer;',
+    'color:#475569;font:inherit;font-size:14px;line-height:1.2;white-space:nowrap;text-align:center;cursor:pointer;',
     '-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:transform .08s,background .15s,border-color .15s}',
     '.sb-btn .sb-ico{font-size:22px;line-height:1}',
     '.sb-btn:active{transform:scale(.96)}',
@@ -24,6 +28,13 @@
     '.sb-btn.sb-follow[aria-pressed="true"]{background:#fff5e0;border-color:#f59e0b;color:#7c4a03}',
     '.sb-hidden-select{position:absolute!important;width:1px!important;height:1px!important;',
     'opacity:0!important;pointer-events:none!important;overflow:hidden!important}',
+    '.sb-fab{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:2147483000;',
+    'width:56px;height:56px;border-radius:50%;border:none;background:#1e3a8a;color:#fff;font-size:28px;line-height:1;',
+    'display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(15,23,42,.35);cursor:pointer;',
+    '-webkit-tap-highlight-color:transparent;touch-action:manipulation}',
+    '.sb-fab:active{transform:scale(.94)}',
+    '.sb-fab:focus-visible{outline:3px solid #93c5fd;outline-offset:3px}',
+    '.sb-spacer{height:84px}',
     '@media (prefers-reduced-motion:reduce){.sb-btn{transition:none}}'
   ].join('');
 
@@ -78,6 +89,84 @@
     });
   }
 
+
+  /* ---------- กันเว็บซูมเองเวลาแตะช่องกรอก (iOS Safari) ---------- */
+  function fixViewport() {
+    var m = document.querySelector('meta[name="viewport"]');
+    if (!m) {
+      m = document.createElement('meta');
+      m.name = 'viewport';
+      document.head.appendChild(m);
+    }
+    var c = m.getAttribute('content') || 'width=device-width, initial-scale=1';
+    if (c.indexOf('maximum-scale') === -1) m.setAttribute('content', c + ', maximum-scale=1');
+  }
+
+  /* ---------- ปุ่มปิด (✕) ลอยมุมขวาล่าง ---------- */
+  var CLOSE_TEXT = ['×', '✕', '✖', '✗', '❌', 'X', 'x'];
+
+  function findOverlay(el) {
+    while (el && el !== document.body) {
+      if (getComputedStyle(el).position === 'fixed') return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  function findScroller(el) {
+    while (el && el !== document.body) {
+      var oy = getComputedStyle(el).overflowY;
+      if (oy === 'auto' || oy === 'scroll') return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  function findClose(overlay) {
+    var all = overlay.querySelectorAll('button, a, span, div, i');
+    var i, el;
+    for (i = 0; i < all.length; i++) {
+      el = all[i];
+      if (el.classList.contains('sb-fab') || el.children.length) continue;
+      if (CLOSE_TEXT.indexOf((el.textContent || '').trim()) !== -1) return el;
+    }
+    for (i = 0; i < all.length; i++) {
+      el = all[i];
+      if (el.classList.contains('sb-fab') || el.querySelector('select')) continue;
+      var tag = ((el.getAttribute('aria-label') || '') + ' ' +
+                 (typeof el.className === 'string' ? el.className : '')).toLowerCase();
+      if (tag.indexOf('close') !== -1 || tag.indexOf('ปิด') !== -1) return el;
+    }
+    return null;
+  }
+
+  function addCloseFab(sel) {
+    var overlay = findOverlay(sel);
+    if (!overlay) return;
+
+    var scroller = findScroller(sel);
+    if (scroller && !scroller.querySelector('.sb-spacer')) {
+      var sp = document.createElement('div');
+      sp.className = 'sb-spacer';
+      scroller.appendChild(sp);
+    }
+
+    if (overlay.querySelector('.sb-fab')) return;
+    var fab = document.createElement('button');
+    fab.type = 'button';
+    fab.className = 'sb-fab';
+    fab.setAttribute('aria-label', 'ปิด');
+    fab.textContent = '✕';
+    fab.addEventListener('click', function () {
+      var c = findClose(overlay);
+      if (c) { c.click(); return; }
+      var sc = overlay.querySelector('.sb-group');
+      sc = sc ? findScroller(sc) : null;
+      (sc || overlay).scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    overlay.appendChild(fab);
+  }
+
   function enhance(sel) {
     if (sel._sbGroup || !isStatusSelect(sel)) return;
 
@@ -121,6 +210,7 @@
     sel.addEventListener('change', function () { sync(sel); });
     watchProgrammaticSet(sel);
     sync(sel);
+    addCloseFab(sel);
   }
 
   function scan(root) {
@@ -129,6 +219,7 @@
   }
 
   function start() {
+    fixViewport();
     injectCss();
     scan(document);
     // หน้ารายละเอียดเคสถูกสร้างใหม่ทุกครั้งที่เปิด จึงคอยดักจับ select ที่โผล่มาใหม่
